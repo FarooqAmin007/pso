@@ -31,14 +31,15 @@ jobs:
           PROJECT_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -printf "%h\n" | head -n 1)
           cd "$PROJECT_DIR"
           
-          # 1. Add missing ImageProxy import to MainActivity.kt
-          MAIN_KT=$(find app/src -name "MainActivity.kt" | head -n 1)
-          sed -i 's/import androidx.camera.core.ImageAnalysis/import androidx.camera.core.ImageAnalysis\nimport androidx.camera.core.ImageProxy/' "$MAIN_KT"
+          # Strip Windows CRLF and insert ImageProxy import cleanly
+          MAIN_KT="app/src/main/java/com/superstorepos/scanner/MainActivity.kt"
+          tr -d '\r' < "$MAIN_KT" > clean_main.kt
+          awk '/import androidx.camera.core.ImageAnalysis/ { print; print "import androidx.camera.core.ImageProxy"; next }1' clean_main.kt > "$MAIN_KT"
           
-          # 2. Add camera-core inside existing dependencies block
-          sed -i 's/camera-camera2:1.4.1")/camera-camera2:1.4.1")\n    implementation("androidx.camera:camera-core:1.4.1")/' app/build.gradle.kts
+          echo "=== CHECK IMPORTS ==="
+          sed -n '48,58p' "$MAIN_KT"
           
-          # 3. Set Java 17 compatibility
+          # Set Java 17 compatibility
           cat << 'EOF' >> app/build.gradle.kts
 
           android {
