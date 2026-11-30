@@ -31,9 +31,13 @@ jobs:
           PROJECT_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -printf "%h\n" | head -n 1)
           cd "$PROJECT_DIR"
           
-          # Patch missing ImageProxy import in MainActivity.kt
+          # Prepend ImageProxy import cleanly without brackets
           MAIN_KT=$(find app/src -name "MainActivity.kt" | head -n 1)
-          python3 -c 'import sys; p = sys.argv[1]; txt = open(p, encoding="utf-8-sig").read().replace("\r\n", "\n"); open(p, "w", encoding="utf-8").write(txt.replace("import android.os.Bundle", "import android.os.Bundle\nimport androidx.camera.core.ImageProxy", 1))' "$MAIN_KT"
+          head -n 1 "$MAIN_KT" > tmp_main.kt
+          echo "import androidx.camera.core.ImageProxy" >> tmp_main.kt
+          tail -n +2 "$MAIN_KT" >> tmp_main.kt
+          mv tmp_main.kt "$MAIN_KT"
+          head -n 5 "$MAIN_KT"
           
           # Set Java 17 compatibility
           cat << 'EOF' >> app/build.gradle.kts
