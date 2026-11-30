@@ -15,12 +15,43 @@ jobs:
       - name: Unzip android_scanner.zip
         run: unzip -o android_scanner.zip
 
-      - name: Inspect Gradle and MainActivity
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
         run: |
           PROJECT_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -printf "%h\n" | head -n 1)
           cd "$PROJECT_DIR"
-          echo "=== app/build.gradle.kts ==="
-          cat app/build.gradle.kts
-          echo "=== MainActivity.kt (lines 1-45) ==="
+          
+          # 1. Add missing ImageProxy import to MainActivity.kt
           MAIN_KT=$(find app/src -name "MainActivity.kt" | head -n 1)
-          head -n 45 "$MAIN_KT"
+          sed -i 's/import androidx.camera.core.ImageAnalysis/import androidx.camera.core.ImageAnalysis\nimport androidx.camera.core.ImageProxy/' "$MAIN_KT"
+          
+          # 2. Add camera-core inside existing dependencies block
+          sed -i 's/camera-camera2:1.4.1")/camera-camera2:1.4.1")\n    implementation("androidx.camera:camera-core:1.4.1")/' app/build.gradle.kts
+          
+          # 3. Set Java 17 compatibility
+          cat << 'EOF' >> app/build.gradle.kts
+
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          }
+          EOF
+          gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-scanner-apk
+          path: "**/app/build/outputs/apk/debug/*.apk"
