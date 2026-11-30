@@ -31,25 +31,49 @@ jobs:
           PROJECT_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -printf "%h\n" | head -n 1)
           cd "$PROJECT_DIR"
           
-          # 1. Strip CRLF and add ImageProxy import to MainActivity.kt
+          # 1. Prepend ImageProxy import cleanly
           MAIN_KT="app/src/main/java/com/superstorepos/scanner/MainActivity.kt"
-          tr -d '\r' < "$MAIN_KT" > clean_main.kt
-          awk '/import androidx.camera.core.ImageAnalysis/ { print; print "import androidx.camera.core.ImageProxy"; next }1' clean_main.kt > "$MAIN_KT"
+          head -n 1 "$MAIN_KT" > tmp_main.kt
+          echo "import androidx.camera.core.ImageProxy" >> tmp_main.kt
+          tail -n +2 "$MAIN_KT" >> tmp_main.kt
+          mv tmp_main.kt "$MAIN_KT"
           
-          # 2. Strip CRLF and add camera-core inside app/build.gradle.kts dependencies
-          tr -d '\r' < app/build.gradle.kts > clean_gradle.kts
-          awk '/camera-camera2:1.4.1/ { print; print "    implementation(\"androidx.camera:camera-core:1.4.1\")"; next }1' clean_gradle.kts > app/build.gradle.kts
-          
-          # 3. Set Java 17 compatibility
-          cat << 'EOF' >> app/build.gradle.kts
+          # 2. Write complete app/build.gradle.kts with camera-core and Java 17
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
 
           android {
+              namespace = "com.superstorepos.scanner"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.superstorepos.scanner"
+                  minSdk = 23
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }
           }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.15.0")
+              implementation("androidx.activity:activity-ktx:1.10.0")
+              implementation("androidx.camera:camera-core:1.4.1")
+              implementation("androidx.camera:camera-camera2:1.4.1")
+              implementation("androidx.camera:camera-lifecycle:1.4.1")
+              implementation("androidx.camera:camera-view:1.4.1")
+              implementation("com.google.mlkit:barcode-scanning:17.3.0")
+          }
           EOF
+
           gradle assembleDebug
 
       - name: Upload APK
