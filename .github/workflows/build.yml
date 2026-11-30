@@ -31,16 +31,19 @@ jobs:
           PROJECT_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -printf "%h\n" | head -n 1)
           cd "$PROJECT_DIR"
           
-          # Prepend ImageProxy import cleanly without brackets
+          # Add ImageProxy import to MainActivity.kt
           MAIN_KT=$(find app/src -name "MainActivity.kt" | head -n 1)
           head -n 1 "$MAIN_KT" > tmp_main.kt
           echo "import androidx.camera.core.ImageProxy" >> tmp_main.kt
           tail -n +2 "$MAIN_KT" >> tmp_main.kt
           mv tmp_main.kt "$MAIN_KT"
-          head -n 5 "$MAIN_KT"
           
-          # Set Java 17 compatibility
+          # Add camera-core dependency and Java 17 compatibility
           cat << 'EOF' >> app/build.gradle.kts
+
+          dependencies {
+              implementation("androidx.camera:camera-core:1.4.1")
+          }
 
           android {
               compileOptions {
