@@ -29,23 +29,11 @@ jobs:
       - name: Build Debug APK
         run: |
           PROJECT_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -printf "%h\n" | head -n 1)
-          echo "Building Android project in: $PROJECT_DIR"
           cd "$PROJECT_DIR"
           
-          # Cleanly insert ImageProxy import using Python
+          # Patch missing ImageProxy import in MainActivity.kt
           MAIN_KT=$(find app/src -name "MainActivity.kt" | head -n 1)
-          python3 -c '
-          import sys
-          p = sys.argv[1]
-          txt = open(p, "r", encoding="utf-8-sig").read().replace("\r\n", "\n")
-          lines = txt.split("\n")
-          for i, l in enumerate(lines):
-              if l.strip().startswith("package "):
-                  lines.insert(i + 1, "import androidx.camera.core.ImageProxy")
-                  break
-          open(p, "w", encoding="utf-8").write("\n".join(lines))
-          ' "$MAIN_KT"
-          head -n 6 "$MAIN_KT"
+          python3 -c 'import sys; p = sys.argv[1]; txt = open(p, encoding="utf-8-sig").read().replace("\r\n", "\n"); open(p, "w", encoding="utf-8").write(txt.replace("import android.os.Bundle", "import android.os.Bundle\nimport androidx.camera.core.ImageProxy", 1))' "$MAIN_KT"
           
           # Set Java 17 compatibility
           cat << 'EOF' >> app/build.gradle.kts
