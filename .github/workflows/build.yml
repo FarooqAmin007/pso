@@ -32,9 +32,20 @@ jobs:
           echo "Building Android project in: $PROJECT_DIR"
           cd "$PROJECT_DIR"
           
-          # Add ImageProxy import cleanly after the full package line
+          # Cleanly insert ImageProxy import using Python
           MAIN_KT=$(find app/src -name "MainActivity.kt" | head -n 1)
-          sed -i '0,/^package .*/s//&\nimport androidx.camera.core.ImageProxy/' "$MAIN_KT"
+          python3 -c '
+          import sys
+          p = sys.argv[1]
+          txt = open(p, "r", encoding="utf-8-sig").read().replace("\r\n", "\n")
+          lines = txt.split("\n")
+          for i, l in enumerate(lines):
+              if l.strip().startswith("package "):
+                  lines.insert(i + 1, "import androidx.camera.core.ImageProxy")
+                  break
+          open(p, "w", encoding="utf-8").write("\n".join(lines))
+          ' "$MAIN_KT"
+          head -n 6 "$MAIN_KT"
           
           # Set Java 17 compatibility
           cat << 'EOF' >> app/build.gradle.kts
