@@ -1,3 +1,4 @@
+
 name: Build Android APK
 
 on:
@@ -8,38 +9,115 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip android_scanner.zip
+      - name: Extract Android project
         run: unzip -o android_scanner.zip
 
-      - name: Set up JDK 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
 
-      - name: Setup Gradle 8.9
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
+      - name: Fix Android source
+        shell: bash
         run: |
-          PROJECT_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -printf "%h\n" | head -n 1)
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          projects = list(Path(".").rglob("settings.gradle.kts"))
+
+          if not projects:
+              raise SystemExit("ERROR: settings.gradle.kts not found")
+
+          project = projects[0].parent
+          main = project / "app/src/main/java/com/superstorepos/scanner/MainActivity.kt"
+          gradle = project / "app/build.gradle.kts"
+
+          if not main.exists():
+              raise SystemExit(f"ERROR: MainActivity.kt not found: {main}")
+
+          if not gradle.exists():
+              raise SystemExit(f"ERROR: app/build.gradle.kts not found: {gradle}")
+
+          source = main.read_text(encoding="utf-8-sig")
+          source = source.replace("\r\n", "\n").replace("\r", "\n")
+
+          # Correct the actual Kotlin type error.
+          source = source.replace(
+              "ImageAnalysis.ImageProxy",
+              "ImageProxy"
+          )
+
+          # Ensure the correct import exists.
+          if "import androidx.camera.core.ImageProxy" not in source:
+              source, count = re.subn(
+                  r"(?m)^(package [^\n]+)$",
+                  r"\1\n\nimport androidx.camera.core.ImageProxy",
+                  source,
+                  count=1
+              )
+              if count != 1:
+                  raise SystemExit("ERROR: Could not insert ImageProxy import")
+
+          if "ImageAnalysis.ImageProxy" in source:
+              raise SystemExit("ERROR: Incorrect ImageProxy type remains")
+
+          if "private fun analyzeFrame(proxy: ImageProxy)" not in source:
+              raise SystemExit("ERROR: Correct analyzeFrame signature not found")
+
+          main.write_text(source, encoding="utf-8")
+
+          # Ensure CameraX core is explicitly available.
+          gradle_text = gradle.read_text(encoding="utf-8")
+          gradle_text = gradle_text.replace("\r\n", "\n")
+
+          if "androidx.camera:camera-core:" not in gradle_text:
+              camera_line = 'implementation("androidx.camera:camera-camera2:1.4.1")'
+
+              if camera_line in gradle_text:
+                  gradle_text = gradle_text.replace(
+                      camera_line,
+                      camera_line + '\n    implementation("androidx.camera:camera-core:1.4.1")',
+                      1
+                  )
+              elif "dependencies {" in gradle_text:
+                  gradle_text = gradle_text.replace(
+                      "dependencies {",
+                      'dependencies {\n    implementation("androidx.camera:camera-core:1.4.1")',
+                      1
+                  )
+              else:
+                  raise SystemExit("ERROR: Dependencies block not found")
+
+          gradle.write_text(gradle_text, encoding="utf-8")
+
+          print("=== Corrected MainActivity signature ===")
+          for line in source.splitlines():
+              if "ImageProxy" in line:
+                  print(line)
+
+          print("=== CameraX core dependency ===")
+          print("androidx.camera:camera-core present")
+          PY
+
+      - name: Configure Java 17
+        shell: bash
+        run: |
+          PROJECT_DIR=$(find . -name settings.gradle.kts -printf '%h\n' | head -n 1)
           cd "$PROJECT_DIR"
-          
-          # 1. Fix ImageAnalysis.ImageProxy -> ImageProxy in MainActivity.kt
-          MAIN_KT="app/src/main/java/com/superstorepos/scanner/MainActivity.kt"
-          head -n 1 "$MAIN_KT" > tmp_main.kt
-          echo "import androidx.camera.core.ImageProxy" >> tmp_main.kt
-          tail -n +2 "$MAIN_KT" | sed 's/ImageAnalysis\.ImageProxy/ImageProxy/g' >> tmp_main.kt
-          mv tmp_main.kt "$MAIN_KT"
-          
-          # 2. Set Java 17 compatibility
-          cat << 'EOF' >> app/build.gradle.kts
+
+          cat <<'EOF' >> app/build.gradle.kts
 
           android {
               compileOptions {
@@ -48,6 +126,11 @@ jobs:
               }
           }
           EOF
+
+      - name: Build Debug APK
+        run: |
+          PROJECT_DIR=$(find . -name settings.gradle.kts -printf '%h\n' | head -n 1)
+          cd "$PROJECT_DIR"
           gradle assembleDebug
 
       - name: Upload APK
@@ -55,3 +138,4 @@ jobs:
         with:
           name: android-scanner-apk
           path: "**/app/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
